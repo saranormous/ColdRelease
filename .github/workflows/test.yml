@@ -32,3 +32,15 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/coldrelease-publisher"
           "$RUNNER_TEMP/coldrelease-publisher/bin/python" -m pip install --only-binary=:all: -r scripts/publisher-test-requirements.txt
           make check-publisher PYTHON="$RUNNER_TEMP/coldrelease-publisher/bin/python"
+      - name: Verify a supplied image through the provider recipe
+        run: |
+          work=$(mktemp -d)
+          printf 'Sample provider build output\n' >"$work/supplier-image.iso"
+          "$RUNNER_TEMP/coldrelease-publisher/bin/python" scripts/check-publisher.py \
+            --verifier bin/coldrelease --starter examples/provider \
+            --image "$work/supplier-image.iso" --export "$work/bundle"
+          bin/coldrelease init --kit "$work/bundle/kit" --state "$work/state"
+          bin/coldrelease verify --state "$work/state" \
+            --repo "$work/unavailable" --repo "$work/bundle/current" >"$work/receipt.json"
+          path=$(python3 -c 'import json, sys; print(json.load(sys.stdin)["path"])' <"$work/receipt.json")
+          cmp "$work/supplier-image.iso" "$path"

@@ -6,7 +6,7 @@ Before calling the pilot supported, get an independent design review and publish
 
 ## Try an integration
 
-- **Publishers** can export one signed image and compare it with the original approved manifest. Record your publisher, signer, and export steps. [Provider starter](../examples/provider/README.md)
+- **Publishers** can start with one bootable image from CI, exercise the offline handoff with disposable keys, then repeat with their own signing backend. Record your publisher, signer, and export steps. [Installer image recipe](../examples/provider/README.md#test-an-installer-image)
 - **Verifier, fleet, and installer teams** can try the [signed test fixtures](../examples/provider/README.md#export-fixtures-for-an-integration) for rejection and fallback. Then give a second operator a real test image on a disposable machine and see whether the exact verified file reaches the installer.
 - **Inventory teams** can [attach a drill receipt](inventory.md#attach-a-drill) and check that it lands on the right product, release, and time.
 
