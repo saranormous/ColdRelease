@@ -1,0 +1,108 @@
+---
+- name: Provision ColdRelease on recovery machines
+  hosts: coldrelease_fleet
+  gather_facts: false
+  become: true
+  vars:
+    recovery_dir: "{{ coldrelease_directory | default('/var/lib/coldrelease') }}"
+  tasks:
+    - name: Confirm fleet inputs
+      ansible.builtin.assert:
+        that:
+          - coldrelease_binary is defined and coldrelease_binary is string and coldrelease_binary is match('^/.+')
+          - coldrelease_kit is defined and coldrelease_kit is string and coldrelease_kit is match('^/.+')
+          - recovery_dir is match('^/.+')
+          - coldrelease_repositories is defined and coldrelease_repositories is sequence and coldrelease_repositories is not string
+          - coldrelease_repositories | length > 0
+    - name: Confirm repository paths
+      ansible.builtin.assert:
+        that:
+          - item is string and item is match('^/.+')
+      loop: "{{ coldrelease_repositories }}"
+    - name: Identify the account that owns the verifier state
+      ansible.builtin.command:
+        argv: [id, -u]
+      register: recovery_uid
+      changed_when: false
+      check_mode: false
+    - name: Examine the deployment directory
+      ansible.builtin.stat:
+        path: "{{ recovery_dir }}"
+        follow: false
+      register: deployment
+    - name: Examine the persisted verification state
+      ansible.builtin.stat:
+        path: "{{ recovery_dir }}/state"
+        follow: false
+      register: verification_state
+    - name: Examine the separate enrollment marker
+      ansible.builtin.stat:
+        path: "{{ recovery_dir }}/enrolled"
+        follow: false
+      register: enrollment
+    - name: Require trusted storage and preserve previously initialized state
+      ansible.builtin.assert:
+        that:
+          - not deployment.stat.exists or (deployment.stat.isdir and deployment.stat.uid == (recovery_uid.stdout | int) and deployment.stat.mode == '0700')
+          - not verification_state.stat.exists or (verification_state.stat.isdir and verification_state.stat.uid == (recovery_uid.stdout | int) and verification_state.stat.mode == '0700')
+          - not enrollment.stat.exists or enrollment.stat.isreg
+          - verification_state.stat.exists or not enrollment.stat.exists
+          - verification_state.stat.exists or (coldrelease_enroll | default(false) | bool)
+        fail_msg: >-
+          ColdRelease state is missing, unsafe, or this machine has not been selected for first enrollment.
+          Preserve prior state and follow the recovery runbook if an enrolled machine lost it.
+    - name: Create a private deployment directory
+      ansible.builtin.file:
+        path: "{{ recovery_dir }}"
+        state: directory
+        mode: "0700"
+    - name: Install the verifier from the operator's trusted controller
+      ansible.builtin.copy:
+        src: "{{ coldrelease_binary }}"
+        dest: "{{ recovery_dir }}/coldrelease"
+        mode: "0700"
+    - name: Initialize a new host from the authenticated kit
+      when: not verification_state.stat.exists
+      block:
+        - name: Create a private kit directory
+          ansible.builtin.file:
+            path: "{{ recovery_dir }}/kit"
+            state: directory
+            mode: "0700"
+        - name: Copy the trust kit to the new machine
+          ansible.builtin.copy:
+            src: "{{ coldrelease_kit }}/{{ item }}"
+            dest: "{{ recovery_dir }}/kit/{{ item }}"
+            mode: "0600"
+          loop:
+            - policy.json
+            - root.json
+        - name: Initialize the host checkpoint
+          ansible.builtin.command:
+            argv:
+              - "{{ recovery_dir }}/coldrelease"
+              - init
+              - --kit
+              - "{{ recovery_dir }}/kit"
+              - --state
+              - "{{ recovery_dir }}/state"
+            creates: "{{ recovery_dir }}/state/state.json"
+    - name: Check that the verifier can open the machine checkpoint
+      ansible.builtin.command:
+        argv:
+          - "{{ recovery_dir }}/coldrelease"
+          - status
+          - --state
+          - "{{ recovery_dir }}/state"
+      changed_when: false
+      when: not ansible_check_mode
+    - name: Record host enrollment separately from the checkpoint
+      ansible.builtin.copy:
+        content: "ColdRelease state has been provisioned on this machine.\n"
+        dest: "{{ recovery_dir }}/enrolled"
+        mode: "0600"
+    - name: Configure the machine's local verification command
+      ansible.builtin.template:
+        src: verify.j2
+        dest: "{{ recovery_dir }}/verify"
+        mode: "0700"

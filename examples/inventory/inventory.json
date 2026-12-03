@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "projects": [
+    {
+      "id": "example-recovery",
+      "name": "Example gateway",
+      "asset_type": "Software",
+      "owner": "Example release team",
+      "priority": "High",
+      "pqc_needs": "Needs Attention",
+      "notes": "Sample data for the inventory walkthrough.",
+      "sources": [
+        {"format": "cbom", "file": "gateway.cdx.json"},
+        {"format": "testssl", "file": "tls.json"},
+        {"format": "ssh-audit", "file": "ssh.json"}
+      ],
+      "dependencies": [
+        {
+          "asset": "Gateway release pipeline",
+          "role": "release signing",
+          "algorithm": "RSA-3072",
+          "evidence": "Example release policy"
+        },
+        {
+          "asset": "Recovery machine",
+          "role": "firmware boot verification",
+          "algorithm": "Unknown",
+          "evidence": "Requires platform owner confirmation"
+        }
+      ]
+    }
+  ]
+}

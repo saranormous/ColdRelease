@@ -1,0 +1,14 @@
+all:
+  children:
+    coldrelease_fleet:
+      hosts:
+        recovery-a.example.test:
+        recovery-b.example.test:
+      vars:
+        ansible_user: recovery-admin
+        coldrelease_binary: /controller/trusted/coldrelease-linux-amd64
+        coldrelease_kit: /controller/trusted/gateway-kit
+        coldrelease_directory: /var/lib/coldrelease
+        coldrelease_repositories:
+          - /mnt/recovery-primary
+          - /mnt/recovery-alternate

@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+
+set -- {{ (recovery_dir ~ '/coldrelease') | quote }} verify --state {{ (recovery_dir ~ '/state') | quote }} "$@"
+{% for repo in coldrelease_repositories %}
+set -- "$@" --repo {{ repo | quote }}
+{% endfor %}
+exec "$@"

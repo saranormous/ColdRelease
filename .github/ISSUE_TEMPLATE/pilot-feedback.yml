@@ -1,0 +1,44 @@
+name: Recovery drill feedback
+description: Tell us what happened when you tried ColdRelease.
+title: "Pilot drill: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Keep private keys, production URLs, hostnames, and internal receipts private.
+        See SECURITY.md to report a suspected vulnerability.
+  - type: dropdown
+    id: drill
+    attributes:
+      label: What did you try?
+      options:
+        - Packaged demo
+        - Drill with a provider's image
+        - Both
+        - Publisher or tool integration check
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: ColdRelease version and Linux architecture
+      description: Run coldrelease version and uname -m.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Did you get a verified image? How long did it take?
+      description: Tell us if you needed help or a backup mirror.
+    validations:
+      required: true
+  - type: textarea
+    id: blocker
+    attributes:
+      label: Where did you get stuck?
+      description: Share a short example or the error with private details removed.
+  - type: textarea
+    id: integration
+    attributes:
+      label: What did you test with your own tools?
+      description: Include tool versions and steps to repeat the test. Which mirrors did you try? Did the verified file reach the installer? What did your tools already handle?

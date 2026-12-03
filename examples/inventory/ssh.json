@@ -1,0 +1,14 @@
+{
+  "target": "gateway.example.test:22",
+  "kex": [
+    {"algorithm": "mlkem768x25519-sha256", "notes": {}},
+    {"algorithm": "curve25519-sha256", "notes": {}},
+    {"algorithm": "kex-strict-s-v00@openssh.com", "notes": {}}
+  ],
+  "key": [
+    {"algorithm": "ssh-ed25519", "notes": {}},
+    {"algorithm": "rsa-sha2-512-cert-v01@openssh.com", "keysize": 3072, "ca_algorithm": "ssh-rsa", "casize": 4096, "notes": {}}
+  ],
+  "enc": [{"algorithm": "aes256-gcm@openssh.com", "notes": {}}],
+  "mac": [{"algorithm": "hmac-sha2-256-etm@openssh.com", "notes": {}}]
+}

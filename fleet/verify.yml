@@ -1,0 +1,27 @@
+---
+- name: Verify a release on the provisioned machines
+  hosts: coldrelease_fleet
+  gather_facts: false
+  become: true
+  vars:
+    recovery_dir: "{{ coldrelease_directory | default('/var/lib/coldrelease') }}"
+  tasks:
+    - name: Require a release sequence from the incident lead
+      ansible.builtin.assert:
+        that:
+          - coldrelease_minimum_sequence is defined
+          - coldrelease_minimum_sequence | string is match('^[1-9][0-9]*$')
+          - coldrelease_minimum_sequence | int <= 9007199254740991
+    - name: Authenticate and stage the recovery image locally
+      ansible.builtin.command:
+        argv:
+          - "{{ recovery_dir }}/verify"
+          - --minimum-sequence
+          - "{{ coldrelease_minimum_sequence | string }}"
+      register: coldrelease_result
+    - name: Report the approved image and any mirror failures for this machine
+      ansible.builtin.debug:
+        msg:
+          receipt: "{{ coldrelease_result.stdout | from_json }}"
+          mirror_failures: "{{ coldrelease_result.stderr_lines }}"
+      when: not ansible_check_mode

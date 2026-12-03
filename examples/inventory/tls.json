@@ -1,0 +1,6 @@
+[
+  {"id": "FS_ECDHE_curves", "ip": "gateway.example.test/192.0.2.20", "port": "443", "severity": "OK", "finding": "X25519 prime256v1"},
+  {"id": "FS_KEMs", "ip": "gateway.example.test/192.0.2.20", "port": "443", "severity": "OK", "finding": "X25519MLKEM768"},
+  {"id": "cert_signatureAlgorithm", "ip": "gateway.example.test/192.0.2.20", "port": "443", "severity": "OK", "finding": "sha256WithRSAEncryption"},
+  {"id": "cert_keySize", "ip": "gateway.example.test/192.0.2.20", "port": "443", "severity": "OK", "finding": "RSA 3072 bits"}
+]
