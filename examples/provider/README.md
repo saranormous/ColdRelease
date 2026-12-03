@@ -62,3 +62,28 @@ coldrelease verify --state "$work/state" \
 ```
 
 Give the path from the receipt to the next tool. For a boot test, use a separately approved image that the installer can boot. To test your own publisher, follow the pipeline steps above with its signed export.
+
+## Test an installer image
+
+Pick one finished image from your build or a release you’ve already authenticated. Use the demo’s disposable signing keys to build a test bundle from that file. It runs the same approval check as the pipeline example. Give the operator the test kit and bundle, then have them verify the image with the primary mirror missing.
+
+From the unpacked starter, with the Python environment above:
+
+```sh
+verifier=/path/to/coldrelease
+iso=/path/to/approved-x86_64.iso
+work=$(mktemp -d)
+.venv/bin/python demo.py --verifier "$verifier" --image "$iso" --export "$work/bundle"
+"$verifier" init --kit "$work/bundle/kit" --state "$work/operator-state"
+"$verifier" verify --state "$work/operator-state" \
+  --repo "$work/unavailable" --repo "$work/bundle/current" >"$work/receipt.json"
+verified_image=$(python3 -c 'import json, sys; print(json.load(sys.stdin)["path"])' <"$work/receipt.json")
+cmp "$iso" "$verified_image"
+qemu-system-x86_64 -m 768 -nic none -boot d -cdrom "$verified_image"
+```
+
+From source, build with `make build` and replace `demo.py` with `scripts/check-publisher.py --starter examples/provider`. Use the pinned test dependencies in the contributor guide. The example QEMU command is for an x86-64 ISO. For other image types, give the verified path to the installer you normally use.
+
+In the reference run, the verified Alpine Linux 3.24.4 Virtual ISO reached its login prompt in QEMU 10.0.13 with networking disabled. The file from the receipt matched the original ISO byte for byte. [Alpine Virtual releases](https://dl-cdn.alpinelinux.org/alpine/v3.24/releases/x86_64/)
+
+The exported bundle has a two-hour expiry and uses release number 2. Keep its keys and kit in the lab. For a provider pilot, repeat the same handoff with a staging export from your own signer and give a second operator the kit through the channel you plan to use during recovery.

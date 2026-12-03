@@ -1,12 +1,12 @@
-"""Exercise the Go verifier with independently produced python-tuf metadata."""
+"""Test ColdRelease with python-tuf and disposable signing keys."""
 
 import argparse
 import json
 import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from shutil import copytree, rmtree
-from subprocess import run
+from shutil import copyfile, copytree, rmtree
+from subprocess import DEVNULL, run
 import sys
 from tempfile import TemporaryDirectory
 
@@ -42,28 +42,32 @@ def make_root(signers, version, expires, previous_root_signers=()):
     return sign(Metadata(root), [*previous_root_signers, *signers["root"][:2]])
 
 
-def write_mirror(verifier, starter, mirror, roots, roles, sequence, expires, image, manifest_image=None):
+def write_kit(kit, root, target):
+    kit.mkdir(parents=True)
+    (kit / "root.json").write_bytes(root)
+    (kit / "policy.json").write_text(json.dumps({
+        "version": 1, "project": PROJECT, "target": target, "minimum_sequence": 2,
+    }), encoding="utf-8")
+
+
+def stage_image(verifier, starter, source, sequence, approved):
+    run(
+        [starter / "stage.sh", PROJECT, str(sequence), source, approved],
+        env={**os.environ, "COLDRELEASE": str(verifier)},
+        stdout=DEVNULL, check=True,
+    )
+
+
+def write_mirror(mirror, roots, roles, sequence, expires, image, manifest):
     metadata_dir = mirror / "metadata"
     target_dir = mirror / "targets"
     metadata_dir.mkdir(parents=True)
     target_dir.mkdir()
-    with TemporaryDirectory() as directory:
-        raw = Path(directory) / IMAGE
-        staged = raw.parent / "approved"
-        raw.write_bytes(image if manifest_image is None else manifest_image)
-        run(
-            [starter / "stage.sh", PROJECT, str(sequence), raw, staged],
-            env={**os.environ, "COLDRELEASE": str(verifier)},
-            capture_output=True, check=True,
-        )
-        manifest = (staged / MANIFEST).read_bytes()
-        if manifest_image is None:
-            image = (staged / IMAGE).read_bytes()
     targets = {}
-    for name, data in ((IMAGE, image), (MANIFEST, manifest)):
-        target = TargetFile.from_data(name, data, ["sha512"])
-        targets[name] = target
-        (target_dir / f"{target.hashes['sha512']}.{name}").write_bytes(data)
+    for path in (image, manifest):
+        target = TargetFile.from_file(path.name, path, ["sha512"])
+        targets[path.name] = target
+        copyfile(path, target_dir / f"{target.hashes['sha512']}.{path.name}")
 
     targets_bytes = sign(
         Metadata(Targets(version=sequence, expires=expires, targets=targets)),
@@ -85,7 +89,20 @@ def write_mirror(verifier, starter, mirror, roots, roles, sequence, expires, ima
     (metadata_dir / f"{sequence}.targets.json").write_bytes(targets_bytes)
     (metadata_dir / f"{sequence}.snapshot.json").write_bytes(snapshot_bytes)
     (metadata_dir / "timestamp.json").write_bytes(timestamp_bytes)
-    return manifest
+
+
+def write_fixture(verifier, starter, mirror, roots, roles, sequence, expires, image, manifest_image=None):
+    with TemporaryDirectory() as directory:
+        raw = Path(directory) / IMAGE
+        approved = raw.parent / "approved"
+        raw.write_bytes(image if manifest_image is None else manifest_image)
+        stage_image(verifier, starter, raw, sequence, approved)
+        staged_image = approved / IMAGE
+        manifest = approved / MANIFEST
+        if manifest_image is not None:
+            staged_image.write_bytes(image)
+        write_mirror(mirror, roots, roles, sequence, expires, staged_image, manifest)
+        return manifest.read_bytes()
 
 
 def call(verifier, *args, reject=None):
@@ -115,11 +132,7 @@ def check_publisher(verifier, starter, work):
     first_root = make_root(first_roles, 1, root_expires)
     fixtures = work / "fixtures"
     kit = fixtures / "kit"
-    kit.mkdir(parents=True)
-    (kit / "root.json").write_bytes(first_root)
-    (kit / "policy.json").write_text(json.dumps({
-        "version": 1, "project": PROJECT, "target": IMAGE, "minimum_sequence": 2,
-    }), encoding="utf-8")
+    write_kit(kit, first_root, IMAGE)
     state = work / "state"
     call(verifier, "init", "--kit", kit, "--state", state)
 
@@ -128,10 +141,10 @@ def check_publisher(verifier, starter, work):
 
     old, current = fixtures / "old", fixtures / "current"
     current_image = b"Independent Python TUF publisher test image.\n"
-    old_manifest = write_mirror(
+    old_manifest = write_fixture(
         verifier, starter, old, {1: first_root}, first_roles, 1, release_expires, b"Older fixture.\n",
     )
-    current_manifest = write_mirror(
+    current_manifest = write_fixture(
         verifier, starter, current, {1: first_root}, first_roles, 2, release_expires, current_image,
     )
     verify(old, reject="minimum 2")
@@ -164,7 +177,7 @@ def check_publisher(verifier, starter, work):
     next_root = make_root(next_roles, 2, root_expires, first_roles["root"][:2])
     rotated = work / "rotated"
     next_image = b"Fixture after independently signed root rotation.\n"
-    write_mirror(verifier, starter, rotated, {1: first_root, 2: next_root}, next_roles, 3, release_expires, next_image)
+    write_fixture(verifier, starter, rotated, {1: first_root, 2: next_root}, next_roles, 3, release_expires, next_image)
 
     # Let the first mirror deliver the authenticated rotation but withhold its
     # timestamp. The complete mirror must work after the rotation checkpoint.
@@ -179,7 +192,7 @@ def check_publisher(verifier, starter, work):
     assert_image(verify(rotated), 3, 2, next_image)
 
     mismatched = work / "mismatched"
-    write_mirror(
+    write_fixture(
         verifier, starter, mismatched, {1: first_root, 2: next_root}, next_roles, 4, release_expires,
         b"Different image.\n", manifest_image=next_image,
     )
@@ -190,15 +203,42 @@ def check_publisher(verifier, starter, work):
     print("Provider staging, exact-release gate, python-tuf verification, rotation, and signed target mismatch passed")
 
 
+def check_image(verifier, starter, work, image):
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    roles = make_signers()
+    root = make_root(roles, 1, now + timedelta(days=30))
+    fixtures = work / "fixtures"
+    kit = fixtures / "kit"
+    write_kit(kit, root, image.name)
+    approved = work / "approved"
+    stage_image(verifier, starter, image, 2, approved)
+    current = fixtures / "current"
+    manifest = approved / MANIFEST
+    write_mirror(current, {1: root}, roles, 2, now + timedelta(hours=2), approved / image.name, manifest)
+    run(
+        [sys.executable, starter / "check.py", "--verifier", verifier,
+         "--kit", kit, "--repo", current, "--approved", manifest],
+        check=True,
+    )
+    copyfile(manifest, fixtures / "approved.json")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--verifier", type=Path, required=True)
     parser.add_argument("--starter", type=Path, default=Path(__file__).resolve().parent)
     parser.add_argument("--export", type=Path, help="write disposable fixtures to a new directory")
+    parser.add_argument("--image", type=Path, help="use an approved installer image for a disposable drill (requires --export)")
     args = parser.parse_args()
+    if args.image is not None and (args.export is None or not args.image.is_file()):
+        parser.error("--image needs an existing installer image and --export needs a new directory")
     with TemporaryDirectory(prefix="coldrelease-publisher-") as directory:
         work = Path(directory)
-        check_publisher(args.verifier.resolve(), args.starter.resolve(), work)
+        verifier, starter = args.verifier.resolve(), args.starter.resolve()
+        if args.image is None:
+            check_publisher(verifier, starter, work)
+        else:
+            check_image(verifier, starter, work, args.image.absolute())
         if args.export is not None:
             try:
                 args.export.mkdir()
